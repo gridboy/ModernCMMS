@@ -1,15 +1,15 @@
 import { Task } from '../../models/tasks';
-import { getTasks, patchTask } from '../../slices/task';
+import useFieldQueue from '../../hooks/useFieldQueue';
+import { queueFieldChange, queueFieldPhoto } from '../../utils/offlineWorkOrders';
 import { useTranslation } from 'react-i18next';
 import { useContext, useEffect, useState } from 'react';
-import { useDispatch } from '../../store';
+import { useSelector } from '../../store';
+import { Text } from 'react-native-paper';
 import { CustomSnackBarContext } from '../../contexts/CustomSnackBarContext';
 import { ScrollView, StyleSheet } from 'react-native';
 import SingleTask from '../../components/SingleTask';
 import { RootStackScreenProps } from '../../types';
-import { addFiles } from '../../slices/file';
 import * as ImagePicker from 'expo-image-picker';
-import { formatImages } from '../../utils/overall';
 import ImageView from 'react-native-image-viewing';
 import { SheetManager } from 'react-native-actions-sheet';
 
@@ -29,25 +29,31 @@ export default function TasksScreen({
     }
   });
   const [notes, setNotes] = useState<Map<number, boolean>>(initialNotes);
-  const [tasks, setTasks] = useState<Task[]>(tasksProps);
-  const dispatch = useDispatch();
+  const savedTasks = useSelector((state) => state.tasks.tasksByWorkOrder[workOrderId]) ?? tasksProps;
+  const [tasks, setTasks] = useState<Task[]>(savedTasks);
+  const entries = useFieldQueue(workOrderId);
   const { showSnackBar } = useContext(CustomSnackBarContext);
 
-  useEffect(() => setTasks(tasksProps), [tasksProps]);
+  useEffect(() => {
+    setTasks(savedTasks.map((task) =>
+      entries.reduce<Task>((current, entry) =>
+        entry.kind === 'task' && entry.taskId === task.id
+          ? { ...current, ...entry.after }
+          : current, task)
+    ));
+  }, [savedTasks, entries]);
 
   function handleChange(value: string | number, id: number) {
-    const task = tasks.find((task) => task.id === id);
-    dispatch(patchTask(workOrderId, id, { ...task, value }))
-      .then(() => showSnackBar(t('task_update_success'), 'success'))
+    const task = tasks.find((current) => current.id === id);
+    if (!task || task.value === value) return;
+    queueFieldChange(workOrderId, {
+      kind: 'task',
+      taskId: id,
+      before: { value: task.value ?? null },
+      after: { value }
+    })
+      .then(() => showSnackBar(t('field_saved_locally'), 'success'))
       .catch(() => showSnackBar(t('task_update_failure'), 'error'));
-
-    const newTasks = tasks.map((task) => {
-      if (task.id === id) {
-        return { ...task, value };
-      }
-      return task;
-    });
-    setTasks(newTasks);
   }
 
   function handleNoteChange(value: string, id: number) {
@@ -67,20 +73,22 @@ export default function TasksScreen({
   }
 
   function handleSaveNotes(value: string, id: number) {
-    const task = tasks.find((task) => task.id === id);
-    return dispatch(patchTask(workOrderId, id, { ...task, notes: value })).then(
-      () => {
-        showSnackBar(t('notes_save_success'), 'success');
-        toggleNotes(task.id);
-      }
-    );
+    const task = savedTasks.find((current) => current.id === id);
+    if (!task) return Promise.resolve();
+    const before = entries.reduce<string>((notes, entry) =>
+      entry.kind === 'task' && entry.taskId === id && 'notes' in entry.after
+        ? entry.after.notes : notes, task.notes);
+    return queueFieldChange(workOrderId, {
+      kind: 'task',
+      taskId: id,
+      before: { notes: before ?? null },
+      after: { notes: value }
+    }).then(() => {
+      showSnackBar(t('field_saved_locally'), 'success');
+      toggleNotes(id);
+    }).catch(() => showSnackBar(t('task_update_failure'), 'error'));
   }
 
-  const onImageUploadSuccess = () => {
-    showSnackBar(t('images_add_task_success'), 'success');
-  };
-  const onImageUploadFailure = (err) =>
-    showSnackBar(t('images_add_task_failure'), 'error');
   const handleZoomImage = (images: string[], image: string) => {
     setCurrentImage(image);
     setCurrentImages(images);
@@ -93,7 +101,7 @@ export default function TasksScreen({
       let result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsMultipleSelection: true,
-        quality: 1
+        quality: 0.65
       });
       await onImagePicked(result, taskId);
     }
@@ -107,7 +115,7 @@ export default function TasksScreen({
           mediaTypes: ImagePicker.MediaTypeOptions.Images,
           allowsMultipleSelection: true,
           selectionLimit: 10,
-          quality: 1
+          quality: 0.65
         });
         await onImagePicked(result, taskId);
       } catch (e) {
@@ -119,15 +127,23 @@ export default function TasksScreen({
     result: ImagePicker.ImagePickerResult,
     taskId: number
   ) => {
-    if (!result.canceled) {
-      return dispatch(addFiles(formatImages(result), 'IMAGE', taskId))
-        .then(onImageUploadSuccess)
-        .then(() => dispatch(getTasks(workOrderId)))
-        .catch(onImageUploadFailure);
+    if (result.canceled) return;
+    try {
+      for (const asset of result.assets) {
+        await queueFieldPhoto(workOrderId, taskId, asset.uri, asset.mimeType ?? 'image/jpeg');
+      }
+      showSnackBar(t('field_saved_locally'), 'success');
+    } catch {
+      showSnackBar(t('images_add_task_failure'), 'error');
     }
   };
   return (
     <ScrollView style={styles.container}>
+      {entries.length > 0 && (
+        <Text style={{ marginVertical: 8 }}>
+          {t(entries.some((entry) => entry.blocked) ? 'field_sync_blocked' : 'field_sync_pending')}
+        </Text>
+      )}
       {tasks.map((task) => (
         <SingleTask
           key={task.id}

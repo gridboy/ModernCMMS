@@ -1,3 +1,6 @@
+import useFieldQueue from '../../hooks/useFieldQueue';
+import { getAssetDetails } from '../../slices/asset';
+import { queueFieldChange, retryFieldOrder } from '../../utils/offlineWorkOrders';
 import {
   Alert,
   Image,
@@ -27,14 +30,14 @@ import {
 } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import * as React from 'react';
-import { Fragment, useContext, useEffect, useState } from 'react';
+import { Fragment, useContext, useEffect, useMemo, useState } from 'react';
 import { CompanySettingsContext } from '../../contexts/CompanySettingsContext';
 import Tag from '../../components/Tag';
 import { getPriorityColor } from '../../utils/overall';
 import { PermissionEntity } from '../../models/role';
 import useAuth from '../../hooks/useAuth';
 import { controlTimer, getLabors } from '../../slices/labor';
-import { useDispatch, useSelector } from '../../store';
+import { persistor, useDispatch, useSelector } from '../../store';
 import {
   durationToHours,
   getHoursAndMinutesAndSeconds
@@ -95,9 +98,6 @@ export default function WODetailsScreen({
   );
   const workOrder = workOrderInfos[id]?.workOrder ?? workOrderProp;
   const { t } = useTranslation();
-  const [dropDownValue, setDropdownValue] = useState<string>(
-    workOrder?.status ?? ''
-  );
   const {
     hasEditPermission,
     user,
@@ -124,7 +124,15 @@ export default function WODetailsScreen({
   const { tasksByWorkOrder, loadingTasks } = useSelector(
     (state) => state.tasks
   );
-  const tasks = tasksByWorkOrder[id] ?? [];
+  const fieldEntries = useFieldQueue(id);
+  const [preparingFieldOrder, setPreparingFieldOrder] = useState(false);
+  const fieldStatusPending = fieldEntries.some((entry) => entry.kind === 'status');
+  const tasks = useMemo(() => (tasksByWorkOrder[id] ?? []).map((task) =>
+    fieldEntries.reduce<Task>((current, entry) =>
+      entry.kind === 'task' && entry.taskId === task.id
+        ? { ...current, ...entry.after }
+        : current, task)
+  ), [tasksByWorkOrder[id], fieldEntries]);
   const currentWorkOrderHistories = workOrderHistories[id] ?? [];
   const currentWorkOrderRelations = relationsByWorkOrder[id] ?? [];
   const { costsByWorkOrder, loadingCosts } = useSelector(
@@ -222,12 +230,12 @@ export default function WODetailsScreen({
     }
   ];
   const getInfos = () => {
-    if (!workOrderProp) dispatch(getWorkOrderDetails(id));
+    dispatch(getWorkOrderDetails(id)).catch(() => {});
     if (!generalPreferences.simplifiedWorkOrder) {
-      dispatch(getPartQuantitiesByWorkOrder(id));
-      dispatch(getLabors(id));
-      dispatch(getAdditionalCosts(id));
-      dispatch(getRelations(id));
+      dispatch(getPartQuantitiesByWorkOrder(id)).catch(() => {});
+      dispatch(getLabors(id)).catch(() => {});
+      dispatch(getAdditionalCosts(id)).catch(() => {});
+      dispatch(getRelations(id)).catch(() => {});
     }
     dispatch(getTasks(id));
   };
@@ -415,6 +423,22 @@ export default function WODetailsScreen({
 
     return !error;
   };
+  const prepareFieldOrder = async () => {
+    setPreparingFieldOrder(true);
+    try {
+      await dispatch(getWorkOrderDetails(id));
+      await dispatch(getTasks(id, true));
+      if (workOrder.asset?.id && hasViewPermission(PermissionEntity.ASSETS)) {
+        await dispatch(getAssetDetails(workOrder.asset.id));
+      }
+      await persistor.flush();
+      showSnackBar(t('field_ready'), 'success');
+    } catch {
+      showSnackBar(t('field_prepare_failed'), 'error');
+    } finally {
+      setPreparingFieldOrder(false);
+    }
+  };
   const onScroll = ({ nativeEvent }) => {
     const currentScrollPosition =
       Math.floor(nativeEvent?.contentOffset?.y) ?? 0;
@@ -425,16 +449,33 @@ export default function WODetailsScreen({
     signature: string | undefined,
     feedback: string | undefined
   ): Promise<any> => {
-    return dispatch(
-      changeWorkOrderStatus(id, {
-        status: 'COMPLETE',
-        feedback: feedback ?? null,
-        signature
-      })
-    ).then(() => navigation.navigate('Root'));
+    return queueFieldChange(id, {
+      kind: 'status',
+      before: {
+        status: workOrder.status,
+        feedback: workOrder.feedback ?? null,
+        signature: workOrder.signature ?? null
+      },
+      after: { status: 'COMPLETE', feedback: feedback ?? null, signature: signature ?? null },
+      updatedAt: workOrder.updatedAt
+    }).then(() => {
+      showSnackBar(t('field_saved_locally'), 'success');
+      if (signature !== undefined || feedback !== undefined) navigation.goBack();
+    }).catch((error) => {
+      showSnackBar(t('field_save_failed'), 'error');
+      throw error;
+    });
   };
   const onStatusChange = (status: string) => {
+    if (fieldStatusPending) {
+      showSnackBar(t('field_sync_pending'), 'info');
+      return;
+    }
     if (status === 'COMPLETE') {
+      if (!tasksByWorkOrder[id]) {
+        showSnackBar(t('field_prepare_required'), 'error');
+        return;
+      }
       if (canComplete()) {
         if (
           generalPreferences.askFeedBackOnWOClosed ||
@@ -460,14 +501,17 @@ export default function WODetailsScreen({
             return;
           }
         }
-      } else return;
+        onCompleteWO(undefined, undefined).catch(() => {});
+      }
+      return;
     }
     setLoading(true);
     dispatch(
       changeWorkOrderStatus(id, {
         status
       })
-    ).finally(() => setLoading(false));
+    ).catch((error) => showSnackBar(getErrorMessage(error), 'error'))
+      .finally(() => setLoading(false));
   };
   const groupRelations = (
     relations: Relation[]
@@ -530,10 +574,6 @@ export default function WODetailsScreen({
 
     return result;
   };
-  useEffect(() => {
-    if (dropDownValue !== workOrder?.status && dropDownValue)
-      onStatusChange(dropDownValue);
-  }, [dropDownValue]);
 
   function ObjectField({
     label,
@@ -682,6 +722,19 @@ export default function WODetailsScreen({
             }
           >
             <Text variant="displaySmall">{workOrder.title}</Text>
+            <Button onPress={prepareFieldOrder} loading={preparingFieldOrder} disabled={preparingFieldOrder}>
+              {t('field_prepare')}
+            </Button>
+            {fieldEntries.some((entry) => entry.blocked) && (
+              <Button onPress={() => retryFieldOrder(id).catch(() => showSnackBar(t('field_save_failed'), 'error'))}>
+                {t('field_retry')}
+              </Button>
+            )}
+            {fieldEntries.length > 0 && (
+              <Text>
+                {t(fieldEntries.some((entry) => entry.blocked) ? 'field_sync_blocked' : 'field_sync_pending')}
+              </Text>
+            )}
             <View style={styles.row}>
               <Text
                 variant="titleMedium"
@@ -722,7 +775,9 @@ export default function WODetailsScreen({
                     payload: {
                       items: statuses,
                       value: workOrder.status,
-                      setValue: setDropdownValue
+                      setValue: (value: string) => {
+                        if (value !== workOrder.status) onStatusChange(value);
+                      }
                     }
                   })
                 }

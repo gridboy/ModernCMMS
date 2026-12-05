@@ -8,7 +8,7 @@ import {
   useTheme
 } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import useAuth from '../hooks/useAuth';
 import debounce from 'lodash.debounce';
 import { SheetManager } from 'react-native-actions-sheet';
@@ -43,7 +43,7 @@ export default function SingleTask({
   const { t }: { t: any } = useTranslation();
   const [savingNotes, setSavingNotes] = useState<boolean>(false);
   const { user, hasCreatePermission, hasFeature } = useAuth();
-  const [inputValue, setInputValue] = useState<string>('');
+  const [inputValue, setInputValue] = useState<string>(task.value?.toString() ?? '');
   const changeHandler = (newValue: string) => {
     if (!preview) {
       let formattedValue = newValue;
@@ -58,10 +58,13 @@ export default function SingleTask({
     }
   };
 
+  const latestChangeHandler = useRef(changeHandler);
+  latestChangeHandler.current = changeHandler;
   const debouncedChangeHandler = useMemo(
-    () => debounce(changeHandler, 1000),
+    () => debounce((value: string) => latestChangeHandler.current(value), 500),
     []
   );
+  useEffect(() => () => debouncedChangeHandler.cancel(), [debouncedChangeHandler]);
   const onDropdownValueChange = (value) => {
     !preview &&
       !(task.taskBase.user && task.taskBase.user.id !== user.id) &&
@@ -183,6 +186,7 @@ export default function SingleTask({
         <TextInput
           defaultValue={task.value?.toString()}
           onChangeText={debouncedChangeHandler}
+          onBlur={() => debouncedChangeHandler.flush()}
           label={t('value')}
           mode={'outlined'}
           disabled={task.taskBase.user && task.taskBase.user.id !== user.id}

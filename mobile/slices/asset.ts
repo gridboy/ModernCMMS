@@ -244,14 +244,12 @@ export const getAssetDetails =
   (id: number): AppThunk =>
   async (dispatch) => {
     dispatch(slice.actions.setLoadingGet({ loading: true }));
-    const asset = await api.get<AssetDTO>(`${basePath}/${id}`);
-    dispatch(
-      slice.actions.getAssetDetails({
-        id,
-        asset
-      })
-    );
-    dispatch(slice.actions.setLoadingGet({ loading: false }));
+    try {
+      const asset = await api.get<AssetDTO>(`${basePath}/${id}`);
+      dispatch(slice.actions.getAssetDetails({ id, asset }));
+    } finally {
+      dispatch(slice.actions.setLoadingGet({ loading: false }));
+    }
   };
 export const getAssetByNfc =
   (nfcId: string): AppThunk =>

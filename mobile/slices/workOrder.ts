@@ -168,14 +168,12 @@ export const getWorkOrderDetails =
   (id: number): AppThunk =>
   async (dispatch) => {
     dispatch(slice.actions.setLoadingGet({ loading: true }));
-    const workOrder = await api.get<WorkOrder>(`${basePath}/${id}`);
-    dispatch(
-      slice.actions.getWorkOrderDetails({
-        id,
-        workOrder
-      })
-    );
-    dispatch(slice.actions.setLoadingGet({ loading: false }));
+    try {
+      const workOrder = await api.get<WorkOrder>(`${basePath}/${id}`);
+      dispatch(slice.actions.getWorkOrderDetails({ id, workOrder }));
+    } finally {
+      dispatch(slice.actions.setLoadingGet({ loading: false }));
+    }
   };
 export const addWorkOrder =
   (workOrder): AppThunk =>

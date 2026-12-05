@@ -68,7 +68,7 @@ export default function AssetDetailsHome({
 
   useEffect(() => {
     if (!assetProp)
-      dispatch(getAssetDetails(id));
+      dispatch(getAssetDetails(id)).catch(() => {});
   }, [assetProp]);
   useEffect(() => {
     navigation.setOptions({

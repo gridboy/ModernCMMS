@@ -107,7 +107,7 @@ export default function WorkOrdersScreen({
         pageNum: 0,
         direction: 'DESC'
       })
-    );
+    ).catch(() => {});
     fromHomeInit.current = true;
   }, [criteria]);
 
@@ -160,7 +160,7 @@ export default function WorkOrdersScreen({
           onScroll={({ nativeEvent }) => {
             if (isCloseToBottom(nativeEvent)) {
               if (!loadingGet && !lastPage)
-                dispatch(getMoreWorkOrders(criteria, currentPageNum + 1));
+                dispatch(getMoreWorkOrders(criteria, currentPageNum + 1)).catch(() => {});
             }
           }}
           refreshControl={

@@ -1,4 +1,13 @@
 const locale = {
+  field_prepare: 'Prepare for offline work',
+  field_ready: 'Work order downloaded for offline use.',
+  field_prepare_failed: 'Could not download the work order for offline use.',
+  field_prepare_required: 'Open this work order while connected and download its checklist first.',
+  field_retry: 'Retry sync',
+  field_saved_locally: "Saved on this device",
+  field_sync_pending: "Saved on this device. Waiting to sync.",
+  field_sync_blocked: "Sync blocked by a change on the server or a rejected update. Your entries are stored on this device.",
+  field_save_failed: "Could not save this update on the device.",
   DUPLICATE_OF: 'Duplicate of',
   DUPLICATED_BY: 'Duplicated by',
   RELATED_TO: 'Related to',

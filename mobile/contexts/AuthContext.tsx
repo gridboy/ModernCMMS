@@ -10,6 +10,11 @@ import {
 import { OwnUser, UserResponseDTO } from '../models/user';
 import api, { authHeader } from '../utils/api';
 import { verify } from '../utils/jwt';
+import NetInfo from '@react-native-community/netinfo';
+import { getOfflineSession } from '../utils/offlineSession';
+import { subscribeToFieldQueue, syncFieldQueue } from '../utils/offlineWorkOrders';
+import { getWorkOrderDetails } from '../slices/workOrder';
+import { getTasks } from '../slices/task';
 import { Alert, AppState, Linking, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import PropTypes from 'prop-types';
@@ -250,17 +255,16 @@ const initialAuthState: AuthState = {
   companySettings: null
 };
 
-const setSession = (accessToken: string | null): void => {
+const setSession = (accessToken: string | null): Promise<void> => {
   if (accessToken) {
-    AsyncStorage.setItem('accessToken', accessToken);
+    return AsyncStorage.setItem('accessToken', accessToken);
   } else {
-    AsyncStorage.removeItem('accessToken');
-    AsyncStorage.removeItem('companyId');
+    return AsyncStorage.multiRemove(['accessToken', 'companyId']);
   }
 };
 
 const setCompanyId = (companyId: number) => {
-  AsyncStorage.setItem('companyId', companyId.toString());
+  return AsyncStorage.setItem('companyId', companyId.toString());
 };
 
 const handlers: Record<
@@ -577,9 +581,9 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   const switchLanguage = ({ lng }: { lng: any }) => {
     internationalization.changeLanguage(lng);
   };
-  const updateUserInfos = async () => {
-    const user = await getUserInfos();
-    setCompanyId(user.companyId);
+  const updateUserInfos = async (signal?: AbortSignal) => {
+    const user = await getUserInfos(signal);
+    await setCompanyId(user.companyId);
     return user;
   };
 
@@ -664,49 +668,53 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     });
     checkPushNotificationState();
   };
-  const getInfos = async (): Promise<void> => {
-    // AsyncStorage.clear();
+  const cacheFieldSession = async (user: UserResponseDTO, company: Company) => {
+    try {
+      const session = await getOfflineSession();
+      if (session?.companyId === String(user.companyId)) {
+        await AsyncStorage.setItem('atlas:field-session:' + session.key, JSON.stringify({ user, company }));
+      }
+    } catch (error) {
+      console.warn('Could not cache the field session', error);
+    }
+  };
 
+  const getInfos = async (): Promise<void> => {
     try {
       const accessToken = await AsyncStorage.getItem('accessToken');
-
       if (accessToken && (await verify(accessToken))) {
-        setSession(accessToken);
-        const user = await updateUserInfos();
-        const company = await api.get<Company>(`companies/${user.companyId}`);
-        await setupUser(company.companySettings);
-        dispatch({
-          type: 'INITIALIZE',
-          payload: {
-            isAuthenticated: true,
-            user,
-            companySettings: company.companySettings,
-            company
-          }
-        });
-      } else {
-        dispatch({
-          type: 'INITIALIZE',
-          payload: {
-            isAuthenticated: false,
-            user: null,
-            companySettings: null,
-            company: null
-          }
-        });
-      }
-    } catch (err) {
-      console.error(err);
-      dispatch({
-        type: 'INITIALIZE',
-        payload: {
-          isAuthenticated: false,
-          user: null,
-          companySettings: null,
-          company: null
+        let user: UserResponseDTO;
+        let company: Company;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8000);
+        try {
+          user = await updateUserInfos(controller.signal);
+          company = await api.get<Company>(`companies/${user.companyId}`, { signal: controller.signal });
+          await cacheFieldSession(user, company);
+          await setupUser(company.companySettings);
+        } catch (error) {
+          if (!(error instanceof TypeError) && error?.name !== 'AbortError') throw error;
+          const session = await getOfflineSession();
+          const cached = session && await AsyncStorage.getItem('atlas:field-session:' + session.key);
+          if (!cached) throw error;
+          ({ user, company } = JSON.parse(cached));
+          switchLanguage({ lng: company.companySettings.generalPreferences.language.toLowerCase() });
+        } finally {
+          clearTimeout(timeout);
         }
-      });
+        dispatch({
+          type: 'INITIALIZE',
+          payload: { isAuthenticated: true, user, companySettings: company.companySettings, company }
+        });
+        return;
+      }
+    } catch (error) {
+      console.error(error);
     }
+    dispatch({
+      type: 'INITIALIZE',
+      payload: { isAuthenticated: false, user: null, companySettings: null, company: null }
+    });
   };
   const switchAccount = async (id: number): Promise<void> => {
     const response = await api.get<{ accessToken: string }>(
@@ -717,9 +725,11 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   };
   const loginInternal = async (accessToken: string) => {
     globalDispatch(revertAll());
-    setSession(accessToken);
+    await AsyncStorage.removeItem('companyId');
+    await setSession(accessToken);
     const user = await updateUserInfos();
     const company = await api.get<Company>(`companies/${user.companyId}`);
+    await cacheFieldSession(user, company);
     await setupUser(company.companySettings);
     dispatch({
       type: 'LOGIN',
@@ -745,7 +755,8 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   };
 
   const logout = async (): Promise<void> => {
-    setSession(null);
+    await setSession(null);
+    globalDispatch(revertAll());
     dispatch({ type: 'LOGOUT' });
   };
 
@@ -767,7 +778,7 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
     if (message.startsWith('Successful')) {
       return;
     } else {
-      setSession(message);
+      await setSession(message);
       const user = await updateUserInfos();
       const company = await api.get<Company>(`companies/${user.companyId}`);
       await setupUser(company.companySettings);
@@ -1122,6 +1133,33 @@ export const AuthProvider: FC<AuthProviderProps> = (props) => {
   useEffect(() => {
     getInfos();
   }, []);
+
+  useEffect(() => {
+    if (!state.isAuthenticated) return;
+    let active = true;
+    const sync = () => {
+      if (!active || AppState.currentState !== 'active') return;
+      syncFieldQueue((workOrderId) => {
+        if (!active) return;
+        globalDispatch(getWorkOrderDetails(workOrderId)).catch(() => {});
+        globalDispatch(getTasks(workOrderId));
+      }).catch((error) => console.warn('Field sync suspended', error));
+    };
+    const unsubscribe = subscribeToFieldQueue(sync);
+    const network = NetInfo.addEventListener(({ isConnected }) => {
+      if (isConnected) sync();
+    });
+    const app = AppState.addEventListener('change', sync);
+    const interval = setInterval(sync, 15000);
+    sync();
+    return () => {
+      active = false;
+      unsubscribe();
+      network();
+      app.remove();
+      clearInterval(interval);
+    };
+  }, [state.isAuthenticated, state.user?.id, globalDispatch]);
 
   return (
     <AuthContext.Provider

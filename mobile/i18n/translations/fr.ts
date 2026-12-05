@@ -1,4 +1,13 @@
 const frJSON = {
+  field_prepare: 'Préparer pour le hors-ligne',
+  field_ready: 'Intervention téléchargée pour le hors-ligne.',
+  field_prepare_failed: 'Impossible de télécharger cette intervention pour le hors-ligne.',
+  field_prepare_required: 'Ouvrez cette intervention avec du réseau et téléchargez sa checklist.',
+  field_retry: 'Réessayer la synchronisation',
+  field_saved_locally: "Enregistré sur cet appareil",
+  field_sync_pending: "Enregistré sur cet appareil. Synchronisation en attente.",
+  field_sync_blocked: "Synchronisation bloquée par une modification sur le serveur ou un refus. Vos saisies sont conservées sur cet appareil.",
+  field_save_failed: "Impossible d’enregistrer cette modification sur l’appareil.",
   Blueprints: 'Plans',
   'Extended Sidebar': 'Barre latérale étendue',
   'Accent Sidebar': "Barre latérale d'accentuation",

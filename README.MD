@@ -1,5 +1,7 @@
 <p align="center"><img src="frontend/public/static/images/logo/logo.png" width="80"></p>
-<h1 align="center">Atlas CMMS</h1>
+<h1 align="center">ModernCMMS</h1>
+
+ModernCMMS is an AGPL-3.0 fork of [Atlas CMMS](https://github.com/8deline/atlas-cmms) with offline mobile work order support.
 
 [Atlas CMMS](https://github.com/grashjs/cmms) is a powerful, self-hosted maintenance management system designed for both
 web and mobile platforms using Docker. It simplifies and automates the management of maintenance activities, making it

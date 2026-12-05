@@ -80,13 +80,14 @@ const slice = createSlice({
 export const reducer = slice.reducer;
 
 export const getTasks =
-  (id: number): AppThunk =>
+  (id: number, requireSuccess = false): AppThunk =>
   async (dispatch) => {
     dispatch(slice.actions.setLoadingByTask({ id, loading: true }));
     try {
       const tasks = await api.get<Task[]>(`${basePath}/work-order/${id}`);
       dispatch(slice.actions.getTasks({ id, tasks }));
-    } catch {
+    } catch (error) {
+      if (requireSuccess) throw error;
     } finally {
       dispatch(slice.actions.setLoadingByTask({ id, loading: false }));
     }
