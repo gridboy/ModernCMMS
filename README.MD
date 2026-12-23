@@ -1,13 +1,22 @@
-<p align="center"><img src="frontend/public/static/images/logo/logo.png" width="80"></p>
-<h1 align="center">ModernCMMS</h1>
+# ModernCMMS
 
-ModernCMMS is an AGPL-3.0 fork of [Atlas CMMS](https://github.com/8deline/atlas-cmms) with offline mobile work order support.
+ModernCMMS est une GMAO auto-hébergeable issue d’Atlas CMMS. Elle centralise les équipements, les interventions, le préventif, les pièces de rechange et l’historique de maintenance. Elle convient notamment aux équipes qui entretiennent des usines de traitement d’eau, des stations de pompage et des réservoirs.
 
-[Atlas CMMS](https://github.com/grashjs/cmms) is a powerful, self-hosted maintenance management system designed for both
-web and mobile platforms using Docker. It simplifies and automates the management of maintenance activities, making it
-ideal for IT managers or developers looking to implement solutions that keep their organization's assets running
-smoothly.
-Think of it like **Jira for technicians**.
+L’interface web sert à gérer le parc et à planifier le travail. L’application Android et iOS permet aux techniciens de préparer une intervention avant leur départ, de saisir des relevés et des observations sur site, puis de transmettre les saisies quand l’API redevient joignable.
+
+## Documentation en français
+
+| Guide | Contenu |
+| --- | --- |
+| [Présentation du produit](docs/fr/produit.md) | Fonctionnalités, parcours métier et périmètre du pilote eau |
+| [Architecture](docs/fr/architecture.md) | Composants, données, API et synchronisation hors ligne |
+| [Installation et déploiement serveur](docs/fr/serveur.md) | Docker Compose, compilation depuis Git, réseau, stockage et sauvegardes |
+| [Déploiement mobile Android et iOS](docs/fr/mobile.md) | Configuration, builds, signature, distribution et recette hors ligne |
+
+Le code de cette version est distribué sous [AGPL-3.0](LICENSE). ModernCMMS est dérivé d’[Atlas CMMS](https://github.com/8deline/atlas-cmms). Pour les commandes et références historiques propres au projet amont, voir ci-dessous.
+
+<details>
+<summary>Documentation historique d’Atlas CMMS en anglais</summary>
 
 **Example industries**
 
@@ -205,3 +214,5 @@ For commercial licenses, visit [atlas-cmms.com/pricing?type=selfhosted](https://
 or email us at [contact@atlas-cmms.com](mailto:contact@atlas-cmms.com).
 
 <img src="https://api.star-history.com/svg?repos=grashjs/cmms&type=Date"/>
+
+</details>
