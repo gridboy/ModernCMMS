@@ -25,11 +25,11 @@ param (
 $BACKUP_DIR = ".\atlas_backups"
 $TIMESTAMP = Get-Date -Format "yyyyMMdd_HHmmss"
 
-# Default variables - Load from .env file if exists
-$POSTGRES_USER = "rootUser"
-$POSTGRES_PWD = "mypassword"
-$MINIO_USER = "minio"
-$MINIO_PASSWORD = "minio123"
+# Default variables - MUST be set in .env file (no insecure defaults)
+$POSTGRES_USER = ""
+$POSTGRES_PWD = ""
+$MINIO_USER = ""
+$MINIO_PASSWORD = ""
 
 # Try to load environment variables from .env file
 if (Test-Path ".env") {
@@ -52,6 +52,13 @@ if (Test-Path ".env") {
             }
         }
     }
+}
+
+# Refuse to run with empty credentials (no insecure defaults)
+if ([string]::IsNullOrEmpty($POSTGRES_USER) -or [string]::IsNullOrEmpty($POSTGRES_PWD) -or
+    [string]::IsNullOrEmpty($MINIO_USER) -or [string]::IsNullOrEmpty($MINIO_PASSWORD)) {
+    Write-Error "Error: POSTGRES_USER, POSTGRES_PWD, MINIO_USER and MINIO_PASSWORD must be set in .env"
+    exit 1
 }
 
 # Ensure backup directory exists

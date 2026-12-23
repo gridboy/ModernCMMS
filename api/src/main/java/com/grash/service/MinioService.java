@@ -71,7 +71,9 @@ public class MinioService implements StorageService {
     public String upload(MultipartFile file, String folder) {
         checkIfConfigured();
         Helper helper = new Helper();
-        String filePath = folder + "/" + helper.generateString() + " " + file.getOriginalFilename();
+        String safeFolder = sanitizePath(folder);
+        String safeFilename = sanitizeFilename(file.getOriginalFilename());
+        String filePath = safeFolder + "/" + helper.generateString() + " " + safeFilename;
         try {
             minioClient.putObject(
                     PutObjectArgs.builder()
@@ -157,5 +159,28 @@ public class MinioService implements StorageService {
             throw new CustomException("MinIO is not configured. Please define the MinIO credentials in the env " +
                     "variables",
                     HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    /**
+     * Nettoie un chemin de dossier contre les tentatives de path traversal.
+     * Supprime les segments "..", les slashes multiples et les caractères spéciaux dangereux.
+     */
+    private String sanitizePath(String path) {
+        if (path == null || path.isBlank()) return "uploads";
+        String cleaned = path.replaceAll("\\.\\.+", "")   // supprime les ..
+                             .replaceAll("[/\\\\]+", "/")  // normalise les séparateurs
+                             .replaceAll("^/+|/$", "");    // trim des slashes
+        return cleaned.isEmpty() ? "uploads" : cleaned;
+    }
+
+    /**
+     * Nettoie un nom de fichier : garde uniquement le nom de base sans chemin.
+     */
+    private String sanitizeFilename(String filename) {
+        if (filename == null || filename.isBlank()) return "file";
+        String base = filename.replaceAll("[/\\\\]+", "/");
+        int lastSlash = base.lastIndexOf('/');
+        if (lastSlash >= 0) base = base.substring(lastSlash + 1);
+        return base.isEmpty() ? "file" : base;
     }
 }
