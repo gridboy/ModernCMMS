@@ -3,11 +3,11 @@
 # Linux version for Docker environments
 # This script allows users to backup and restore the Atlas CMMS system
 
-# Default variables - Will be overridden by .env file if it exists
-POSTGRES_USER="rootUser"
-POSTGRES_PWD="mypassword"
-MINIO_USER="minio"
-MINIO_PASSWORD="minio123"
+# Default variables - MUST be overridden by .env file (no insecure defaults)
+POSTGRES_USER=""
+POSTGRES_PWD=""
+MINIO_USER=""
+MINIO_PASSWORD=""
 
 # Directory where backups will be stored
 BACKUP_DIR="./atlas_backups"
@@ -293,6 +293,12 @@ EOL
 
 # Load environment variables
 load_env_file
+
+# Refuse to run with empty credentials (no insecure defaults)
+if [ -z "$POSTGRES_USER" ] || [ -z "$POSTGRES_PWD" ] || [ -z "$MINIO_USER" ] || [ -z "$MINIO_PASSWORD" ]; then
+    echo "Error: POSTGRES_USER, POSTGRES_PWD, MINIO_USER and MINIO_PASSWORD must be set in .env" >&2
+    exit 1
+fi
 
 # Initialize flags
 SKIP_DB=false

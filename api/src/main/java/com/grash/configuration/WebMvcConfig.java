@@ -31,7 +31,9 @@ public class WebMvcConfig implements WebMvcConfigurer {
                     .allowedMethods("HEAD", "OPTIONS", "GET", "POST", "PUT", "PATCH", "DELETE")
                     .allowCredentials(true)
                     .maxAge(MAX_AGE_SECS);
-        } else registry.addMapping("/**").allowedMethods("*");
+        }
+        // Quand enableCors=false, aucun mapping CORS n'est enregistré :
+        // les requêtes cross-origin sont bloquées par défaut par le navigateur.
     }
 
     @Override

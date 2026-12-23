@@ -4,6 +4,7 @@ import com.grash.dto.SignupSuccessResponse;
 import com.grash.dto.SuccessResponse;
 import com.grash.dto.UserSignupRequest;
 import com.grash.dto.imports.*;
+import com.grash.exception.CustomException;
 import com.grash.model.Asset;
 import com.grash.model.Company;
 import com.grash.model.OwnUser;
@@ -17,6 +18,7 @@ import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVParser;
 import org.apache.commons.csv.CSVRecord;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -109,8 +111,11 @@ public class DemoController {
     }
 
     @DeleteMapping("/demo-data")
-    @PreAuthorize("permitAll()")
+    @PreAuthorize("hasRole('ROLE_CLIENT')")
     public SuccessResponse deleteDemoData(@Parameter(hidden = true) @CurrentUser OwnUser user) {
+        if (user == null) {
+            throw new CustomException("Authentication required", HttpStatus.UNAUTHORIZED);
+        }
         demoDataService.deleteDemoData(user.getCompany().getId());
         return new SuccessResponse(true, "Demo data deleted successfully");
     }
